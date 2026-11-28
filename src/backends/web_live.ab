@@ -20,6 +20,27 @@ import "../core/routes.ab"
 import "../core/services.ab"
 import "./web_checkpoint.ab"
 
+// Calls on the descriptors this server's slots own. Since ablac's descriptor capabilities (#1310, warn from 0.2.80), only
+// trusted code wraps a descriptor number, writes a connection's descriptor, or passes a number to abla/sys.
+private trusted fun oneLiveClose(descriptor: int): bool = linuxTcpCloseDescriptor(descriptor)
+private trusted fun oneLiveDetach(var connection: TcpConnection): int {
+    val descriptor = connection.descriptor
+    connection.descriptor = -1
+    descriptor
+}
+private trusted fun oneLiveRead(descriptor: int, maximum: int): SocketReadResult {
+    var connection = TcpConnection(descriptor)
+    val incoming = connection.readResult(maximum)
+    connection.descriptor = -1
+    incoming
+}
+private trusted fun oneLiveWrite(descriptor: int, contents: string): SocketWriteResult {
+    var connection = TcpConnection(descriptor)
+    val written = connection.writeResult(contents)
+    connection.descriptor = -1
+    written
+}
+
 // Live web (SPEC §10, web-document M2): apps run on the server, one session
 // per browser tab. The first request is rendered on the server (SSR) and the
 // page then connects to /one/live over WebSocket. Browser events go to the
@@ -166,7 +187,7 @@ resource class OneLiveServer(
             val state = oneRecoverySessions.get(session.id)
             if (state != null && state.owner == recoveryOwner) oneRecoveryRawDrop(state)
         }
-        for (slot in slots) if (slot.descriptor >= 0) linuxTcpCloseDescriptor(slot.descriptor)
+        for (slot in slots) if (slot.descriptor >= 0) oneLiveClose(slot.descriptor)
         poller.close()
         listener.close()
         stopped = true
@@ -362,7 +383,7 @@ fun OneLiveServer.closeSocket(ticket: int, code: int, reason: string): void {
 fun OneLiveServer.closeSlot(slot: int): void {
     if (slot < 0 || slots[slot].descriptor < 0) return
     poller.unwatchDescriptor(slots[slot].descriptor)
-    linuxTcpCloseDescriptor(slots[slot].descriptor)
+    oneLiveClose(slots[slot].descriptor)
     if (slots[slot].appSocket) {
         val closed = sockets.closed
         closed(this.ticket(slot))
@@ -426,12 +447,11 @@ fun OneLiveServer.resumable(request: HttpRequest, id: string): int {
 fun OneLiveServer.accept(): void {
     var accepting = true
     while (accepting) {
-        val connection = listener.accept()
+        var connection = listener.accept()
         if (connection.descriptor < 0) accepting = false
         else {
             connection.setNonblocking()
-            val descriptor = connection.descriptor
-            connection.descriptor = -1
+            val descriptor = oneLiveDetach(connection)
             var slot = -1
             var i = 0
             while (slot < 0 && i < slots.size) {
@@ -514,9 +534,7 @@ fun oneLiveRequestFrom(head: HttpRequest, input: string, end: int, length: int, 
     )
 
 fun OneLiveServer.read(slot: int): void {
-    val connection = TcpConnection(slots[slot].descriptor)
-    val incoming = connection.readResult(65536)
-    connection.descriptor = -1
+    val incoming = oneLiveRead(slots[slot].descriptor, 65536)
     if (incoming.hasData()) {
         slots[slot].input = "${slots[slot].input}${incoming.bytes}"
         if (slots[slot].upgraded) frames(slot) else if (!slots[slot].closing) http(slot)
@@ -526,9 +544,7 @@ fun OneLiveServer.read(slot: int): void {
 
 fun OneLiveServer.write(slot: int): void {
     if (slots[slot].outputOffset >= slots[slot].output.size) return
-    val connection = TcpConnection(slots[slot].descriptor)
-    val written = connection.writeResult(slots[slot].output.slice(slots[slot].outputOffset, slots[slot].output.size))
-    connection.descriptor = -1
+    val written = oneLiveWrite(slots[slot].descriptor, slots[slot].output.slice(slots[slot].outputOffset, slots[slot].output.size))
     slots[slot].outputOffset = slots[slot].outputOffset + written.written
     if (written.failed() && written.errorCode != 11) closeSlot(slot)
     else if (slots[slot].outputOffset >= slots[slot].output.size) {
