@@ -34,6 +34,8 @@ private trusted fun oneLiveRead(descriptor: int, maximum: int): SocketReadResult
     connection.descriptor = -1
     incoming
 }
+// The peer of a slot's accepted socket (the descriptor is this server's own).
+private trusted fun oneLivePeer(descriptor: int): SocketPeerAddress? = socketPeerAddress(descriptor)
 private trusted fun oneLiveWrite(descriptor: int, contents: string): SocketWriteResult {
     var connection = TcpConnection(descriptor)
     val written = connection.writeResult(contents)
@@ -562,7 +564,7 @@ fun OneLiveServer.write(slot: int): void {
 // never one taken from forwarding headers; same-origin requests run in process
 // (oneLiveExecute) carry none.
 fun OneLiveServer.http(slot: int): void {
-    httpWithPeer(slot, socketPeerAddress(slots[slot].descriptor))
+    httpWithPeer(slot, oneLivePeer(slots[slot].descriptor))
     return
 }
 
