@@ -749,18 +749,103 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback);
     else fallback();
   };
-  const pick = (message) => {
+  let ephemeralActive = false;
+  let ephemeralChoosing = false;
+  const discardEphemeral = () => {
+    if (!ephemeralActive) return;
+    ephemeralActive = false;
+    send({t: 'ephemeral-discard'});
+  };
+  document.addEventListener('visibilitychange', () => {
+    // An OS chooser is the expected handoff. Leaving the app afterwards drops
+    // the opt-in flow; ordinary pickers and ordinary recovery are unchanged.
+    if (document.hidden && !ephemeralChoosing) discardEphemeral();
+  });
+  addEventListener('pagehide', discardEphemeral);
+  // Direct uploads: a chosen file stays here, by handle, and its parts go straight
+  // to the storage URLs the app signs. A reload forgets them.
+  const directFiles = new Map();
+  const directHandle = () => {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return 'direct-' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  };
+  const pickDirect = (message) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = (message.accept || []).join(',');
-    input.multiple = !!message.multiple;
     input.style.display = 'none';
     document.body.appendChild(input);
     let done = false;
     const finish = () => { done = true; input.remove(); };
+    input.addEventListener('cancel', () => { if (!done) { finish(); send({t: 'pick-direct', id: message.id, files: []}); } });
+    input.addEventListener('change', () => {
+      const file = (input.files || [])[0];
+      finish();
+      if (!file) return send({t: 'pick-direct', id: message.id, files: []});
+      if (!Number.isSafeInteger(message.maximumBytes) || file.size > message.maximumBytes) return send({t: 'pick-error', id: message.id, error: 'File exceeds the upload limit'});
+      const handle = directHandle();
+      directFiles.set(handle, file);
+      send({t: 'pick-direct', id: message.id, files: [{handle, name: file.name.slice(0, 1024) || 'file', size: file.size, mime: (file.type || '').slice(0, 128)}]});
+    });
+    input.click();
+  };
+  // Each part is tried up to three times; parts go two at a time.
+  const uploadDirect = async (message) => {
+    const file = directFiles.get(message.handle);
+    if (!file || !Array.isArray(message.urls) || !Number.isSafeInteger(message.first) || !Number.isSafeInteger(message.partBytes)) return send({t: 'direct-parts', id: message.id, error: 'Direct file unavailable'});
+    const parts = new Array(message.urls.length);
+    let next = 0;
+    let failed = '';
+    const one = async (index) => {
+      const part = message.first + index;
+      const start = (part - 1) * message.partBytes;
+      const body = file.slice(start, Math.min(start + message.partBytes, file.size));
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const response = await fetch(message.urls[index], {method: 'PUT', body, credentials: 'omit', mode: 'cors', redirect: 'error'});
+          const etag = response.headers.get('ETag');
+          if (response.ok && etag) { parts[index] = {part, etag}; return; }
+          if (response.status < 500 || attempt >= 2) throw new Error(`Direct upload failed (${response.status})`);
+        } catch (error) {
+          if (attempt >= 2) throw error;
+        }
+        await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+      }
+    };
+    const worker = async () => {
+      while (!failed && next < message.urls.length) {
+        const index = next++;
+        try { await one(index); } catch (error) { failed = String(error && error.message || 'Direct upload failed').slice(0, 200); }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    send(failed ? {t: 'direct-parts', id: message.id, error: failed} : {t: 'direct-parts', id: message.id, parts});
+  };
+  const pick = (message) => {
+    if (message.kind === 'files-direct') return pickDirect(message);
+    // A selected claim still needs its ordinary receipt. That OS chooser is
+    // also an expected handoff while this opt-in private flow remains active.
+    const privateHandoff = message.kind === 'files-ephemeral' || ephemeralActive;
+    if (message.kind === 'files-ephemeral') ephemeralActive = true;
+    if (privateHandoff) ephemeralChoosing = true;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = (message.accept || []).join(',');
+    input.multiple = message.kind !== 'files-ephemeral' && !!message.multiple;
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    let done = false;
+    const finish = () => {
+      done = true; input.remove();
+      if (privateHandoff) {
+        ephemeralChoosing = false;
+        if (document.hidden) discardEphemeral();
+      }
+    };
     const cancel = async () => {
       try {
-        const response = await upload(`id=${message.id}&kind=cancel${message.kind === 'files' ? '&files=1' : ''}`, '');
+        const response = await upload(`id=${message.id}&kind=${message.kind === 'files-ephemeral' ? 'ephemeral-cancel' : 'cancel'}${message.kind === 'files' ? '&files=1' : ''}${message.kind === 'files-ephemeral' ? '&nonce=' + encodeURIComponent(message.nonce) : ''}`, '');
         if (response.ok === false) throw new Error('File upload failed');
       } catch (_) { send({t: 'pick-error', id: message.id, error: 'File upload failed'}); }
     };
@@ -769,7 +854,7 @@
       const files = Array.from(input.files || []);
       finish();
       if (!files.length) return cancel();
-      if (message.kind !== 'files') {
+      if (message.kind !== 'files' && message.kind !== 'files-ephemeral') {
         try {
           const response = await upload(`id=${message.id}&kind=${message.kind}`, await normalize(files[0], message.kind));
           if (response.ok === false) throw new Error('File upload failed');
@@ -780,14 +865,15 @@
         }
       }
       // This local limit is safe to explain; remote failures remain generic.
-      if (!boot.wasm && files.some(file => file.size > 16777216)) {
-        send({t: 'pick-error', id: message.id, error: 'File exceeds the 16 MiB upload limit'});
+      const fileLimit = message.kind === 'files-ephemeral' ? message.maximumBytes : 16777216;
+      if ((!boot.wasm || message.kind === 'files-ephemeral') && (!Number.isSafeInteger(fileLimit) || fileLimit < 1 || files.some(file => file.size > fileLimit))) {
+        send({t: 'pick-error', id: message.id, error: message.kind === 'files-ephemeral' ? 'File exceeds the upload limit' : 'File exceeds the 16 MiB upload limit'});
         return;
       }
       try {
         let picked = '';
         for (let i = 0; i < files.length; i++) {
-          const response = await upload(`id=${message.id}&kind=files&picked=${encodeURIComponent(picked)}`, files[i], {
+          const response = await upload(`id=${message.id}&kind=${message.kind === 'files-ephemeral' ? 'files-ephemeral' : 'files'}&picked=${encodeURIComponent(picked)}${message.kind === 'files-ephemeral' ? '&nonce=' + encodeURIComponent(message.nonce) : ''}`, files[i], {
             'Content-Type': files[i].type || 'application/octet-stream',
             'X-One-Name': encodeURIComponent(files[i].name),
             'X-One-Last': i === files.length - 1 ? '1' : '0'});
@@ -876,7 +962,9 @@
     if (message.t === 'patch') patched(message);
     else if (message.t === 'back') goBack(message.to);
     else if (message.t === 'forward') history.forward();
-    else if (message.t === 'pick') pick(message);
+    else if (message.t === 'pick' || message.t === 'pick-ephemeral') pick(message);
+    else if (message.t === 'direct-parts') void uploadDirect(message);
+    else if (message.t === 'direct-release') directFiles.delete(message.handle);
     else if (message.t === 'copy') copyText(message.text);
     else if (message.t === 'cookies') updateCookies();
     else if (message.t === 'reload') location.reload();

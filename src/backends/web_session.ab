@@ -1,5 +1,6 @@
 import "abla/json"
 import "abla/crypto"
+import "abla/sys/linux/random"
 import "abla/process/time"
 import "../one.ab"
 import "web_document.ab"
@@ -44,6 +45,8 @@ class OneLiveRequest(val id: int, val request: OneRequest, val operation: string
 class OneLiveTimer(val id: int, val due: int)
 
 // A session's platform state, shared between the session and its services.
+class OneEphemeralPicker(val request: int, val maximumBytes: int, val expires: int, val nonce: string, val epoch: int)
+
 class OneLiveQueue(
     var nextId: int,
     val requests: array<OneLiveRequest>,
@@ -69,8 +72,52 @@ class OneLiveQueue(
     val copies: array<string> = [],
     // The file pickers this session opened and has not been answered (request id to kind: "files", "profile", "emoji"). /one/upload
     // answers only these, so a client cannot complete another of the session's requests (a fetch, a timer) with bytes of its choosing.
-    val pickers: Map<int, string> = Map()
+    val pickers: Map<int, string> = Map(),
+    // These values never enter recovery checkpoints, files or inboxes.
+    val ephemeralPickers: Map<int, OneEphemeralPicker> = Map(),
+    val ephemeralFiles: Map<string, int> = Map(),
+    val ephemeralOutbox: array<string> = [],
+    val ephemeralRequests: Map<int, int> = Map(),
+    val ephemeralCancelled: Map<int, bool> = Map(),
+    var ephemeralDeadline: int = 0,
+    var ephemeralExpired: bool = false,
+    // Direct uploads waiting on the page: pickers by request (their limit) and
+    // part uploads. Neither holds bytes; the page keeps the file.
+    val directPickers: Map<int, int> = Map(),
+    val directUploads: Map<int, bool> = Map(),
+    val directOutbox: array<string> = []
 ) {
+    fun clearEphemeral(): void {
+        for(id in ephemeralRequests.keys())ephemeralCancelled.set(id,true)
+        val kept: array<string> = []
+        for(payload in completions){
+            val parsed=jsonParse(payload)
+            if(!parsed.succeeded || !ephemeralRequests.has(parsed.value.getInt("requestId")))kept.append(payload)
+        }
+        completions.clear();for(payload in kept)completions.append(payload)
+        val pending: array<OneLiveRequest> = []
+        for(item in requests)if(!ephemeralRequests.has(item.id))pending.append(item)
+        requests.clear();for(item in pending)requests.append(item)
+        for(id in ephemeralRequests.keys())requestContexts.remove(id)
+        ephemeralRequests.clear();ephemeralDeadline=0
+        ephemeralPickers.clear();ephemeralOutbox.clear()
+        for(handle in ephemeralFiles.keys())removeFile(handle)
+        ephemeralFiles.clear()
+        return
+    }
+    fun expireEphemeral(now: int): void {
+        if(ephemeralDeadline>0 && now>=ephemeralDeadline){clearEphemeral();ephemeralExpired=true}
+        for(id in ephemeralPickers.keys()){
+            val pick=ephemeralPickers.get(id)
+            if(pick!=null && now>=pick.expires)ephemeralPickers.remove(id)
+        }
+        for(handle in ephemeralFiles.keys()){
+            val expiresAt=ephemeralFiles.get(handle)
+            if(expiresAt!=null && now>=expiresAt){removeFile(handle);ephemeralFiles.remove(handle)}
+        }
+        if(ephemeralPickers.keys().size==0)ephemeralOutbox.clear()
+        return
+    }
     fun takeCopies(): array<string> {
         val out: array<string> = []
         for (item in copies) out.append(item)
@@ -85,7 +132,10 @@ class OneLiveQueue(
     }
     fun takeCompletions(): array<string> {
         val out: array<string> = []
-        for (item in completions) out.append(item)
+        for (item in completions) {
+            if(ephemeralRequests.keys().size>0){val parsed=jsonParse(item);if(parsed.succeeded)ephemeralRequests.remove(parsed.value.getInt("requestId"))}
+            out.append(item)
+        }
         completions.clear()
         out
     }
@@ -96,6 +146,7 @@ class OneLiveQueue(
         out
     }
     fun complete(payload: string): void {
+        if(ephemeralCancelled.keys().size>0){val parsed=jsonParse(payload);if(parsed.succeeded && ephemeralCancelled.has(parsed.value.getInt("requestId")))return}
         completions.append(payload)
         return
     }
@@ -352,7 +403,40 @@ class OneLiveServices(val session: string) : OneServices {
         oneLiveQueueList[oneLiveQueueIndex(session)].toPage(jsonStringify(jsonObject(["t", "id", "kind", "accept", "multiple"], [jsonString("pick"), jsonInteger(id), jsonString("files"), jsonArray(types), jsonBoolean(multiple)])))
         id
     }
+    fun pickEphemeralFile(mime: array<string>, maximumBytes: int = 16777216, lifetimeMilliseconds: int = 900000): int {
+        // The Wasm adapter has no private upload transport yet: fail closed.
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        if(session=="client" || !q.browser)return 0
+        val id=nextId()
+        if(maximumBytes<1 || maximumBytes>16777216 || lifetimeMilliseconds<1 || lifetimeMilliseconds>900000 || mime.size>64)return complete(id,400,"","Invalid ephemeral picker bounds")
+        q.expireEphemeral(oneLiveNow())
+        if(q.ephemeralCancelled.keys().size>=2048)return complete(id,429,"","Ephemeral request capacity unavailable")
+        if(q.ephemeralPickers.keys().size>0 || q.ephemeralFiles.keys().size>0)return complete(id,409,"","Ephemeral picker already active")
+        val types: array<Json> = []
+        for(item in mime){if(item.size>128)return complete(id,400,"","Invalid ephemeral picker type");types.append(jsonString(item))}
+        val nonce=hexEncode(secureRandomBytes(16).bytes)
+        if(nonce.size!=32)return complete(id,503,"","Ephemeral picker randomness unavailable")
+        val recovery=oneRecoverySessions.get(session)
+        q.ephemeralDeadline=oneLiveNow()+lifetimeMilliseconds
+        q.ephemeralRequests.set(id,q.ephemeralDeadline)
+        q.ephemeralPickers.set(id,OneEphemeralPicker(id,maximumBytes,oneLiveNow()+lifetimeMilliseconds,nonce,if(recovery==null)0 else recovery.epoch))
+        q.ephemeralOutbox.append(jsonStringify(jsonObject(["t","id","kind","accept","multiple","maximumBytes","nonce"],[jsonString("pick-ephemeral"),jsonInteger(id),jsonString("files-ephemeral"),jsonArray(types),jsonBoolean(false),jsonInteger(maximumBytes),jsonString(nonce)])))
+        id
+    }
     fun readFile(file: OneFile, offset: int, length: int): int {
+        if(file.handle.startsWith("ephemeral-file-")){
+            val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+            q.expireEphemeral(oneLiveNow())
+            val bytes=q.fileBytes.get(file.handle)
+            if(!q.ephemeralFiles.has(file.handle) || bytes==null)return complete(nextId(),404,"","Ephemeral file unavailable")
+            val start=if(offset<0)0 else if(offset>bytes.size)bytes.size else offset
+            val count=if(length>262144)262144 else if(length<0)0 else length
+            val end=if(start+count>bytes.size)bytes.size else start+count
+            val id=nextId()
+            q.ephemeralRequests.set(id,q.ephemeralDeadline)
+            q.complete(jsonStringify(jsonObject(["requestId","status","body","error","bodyBase64"],[jsonInteger(id),jsonInteger(200),jsonString(""),jsonString(""),jsonString(base64Encode(bytes.slice(start,end)))])))
+            return id
+        }
         if (oneRecoverySessions.has(session)) {
             val id = nextId()
             val count = if (length > 262144) 262144 else if (length < 0) 0 else length
@@ -369,7 +453,73 @@ class OneLiveServices(val session: string) : OneServices {
         oneLiveQueueList[oneLiveQueueIndex(session)].complete(jsonStringify(jsonObject(["requestId", "status", "body", "error", "bodyBase64"], [jsonInteger(id), jsonInteger(200), jsonString(""), jsonString(""), jsonString(base64Encode(bytes.slice(start, end)))])))
         id
     }
+    // The page keeps a direct file and PUTs its parts; nothing passes through here.
+    fun pickDirectFile(mime: array<string>, maximumBytes: int): int {
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        if(session=="client" || !q.browser)return 0
+        val id=nextId()
+        if(maximumBytes<1 || maximumBytes>oneDirectFileMax || mime.size>64)return complete(id,400,"","Invalid direct picker bounds")
+        if(q.directPickers.keys().size>=4)return complete(id,429,"","Too many direct pickers")
+        val types: array<Json> = []
+        for(item in mime){if(item.size>128)return complete(id,400,"","Invalid direct picker type");types.append(jsonString(item))}
+        q.directPickers.set(id,maximumBytes)
+        q.directOutbox.append(jsonStringify(jsonObject(["t","id","kind","accept","multiple","maximumBytes"],[jsonString("pick"),jsonInteger(id),jsonString("files-direct"),jsonArray(types),jsonBoolean(false),jsonInteger(maximumBytes)])))
+        id
+    }
+    fun uploadDirectParts(file: OneFile, firstPart: int, partBytes: int, urls: array<string>): int {
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        if(session=="client" || !q.browser)return 0
+        val id=nextId()
+        if(!oneDirectHandle(file.handle) || firstPart<1 || firstPart>10000 || partBytes<1 || urls.size<1 || urls.size>oneDirectPartsMax)return complete(id,400,"","Invalid direct upload")
+        val list: array<Json> = []
+        for(url in urls){if(!oneDirectUrl(url))return complete(id,400,"","Invalid direct upload URL");list.append(jsonString(url))}
+        if(q.directUploads.keys().size>=4)return complete(id,429,"","Too many direct uploads")
+        q.directUploads.set(id,true)
+        q.directOutbox.append(jsonStringify(jsonObject(["t","id","handle","first","partBytes","urls"],[jsonString("direct-parts"),jsonInteger(id),jsonString(file.handle),jsonInteger(firstPart),jsonInteger(partBytes),jsonArray(list)])))
+        id
+    }
+    fun releaseDirectFile(file: OneFile): void {
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        if(session!="client" && q.browser && oneDirectHandle(file.handle))q.directOutbox.append(jsonStringify(jsonObject(["t","handle"],[jsonString("direct-release"),jsonString(file.handle)])))
+        return
+    }
+    fun cancelEphemeralFiles(): void {
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        q.clearEphemeral()
+        q.ephemeralExpired=false
+        return
+    }
+    fun trackEphemeralRequest(requestId: int): bool {
+        val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+        q.expireEphemeral(oneLiveNow())
+        if(requestId<1 || requestId>q.nextId)return false
+        if(q.ephemeralDeadline<=oneLiveNow() || q.ephemeralRequests.keys().size>=128){
+            // Classification occurs synchronously after send(), before pump.
+            // A deadline/capacity refusal must remove that queued request,
+            // rather than let it fall back to ordinary dispatch or completion.
+            q.ephemeralRequests.set(requestId,0)
+            val pending: array<OneLiveRequest> = []
+            for(item in q.requests)if(item.id!=requestId)pending.append(item)
+            q.requests.clear();for(item in pending)q.requests.append(item)
+            val completions: array<string> = []
+            for(payload in q.completions){val parsed=jsonParse(payload);if(!parsed.succeeded || parsed.value.getInt("requestId")!=requestId)completions.append(payload)}
+            q.completions.clear();for(payload in completions)q.completions.append(payload)
+            q.requestContexts.remove(requestId)
+            q.ephemeralRequests.remove(requestId)
+            q.ephemeralCancelled.set(requestId,true)
+            return false
+        }
+        q.ephemeralRequests.set(requestId,q.ephemeralDeadline)
+        true
+    }
     fun deleteFile(file: OneFile): int {
+        if(file.handle.startsWith("ephemeral-file-")){
+            val q=oneLiveQueueList[oneLiveQueueIndex(session)]
+            q.expireEphemeral(oneLiveNow())
+            val found=q.ephemeralFiles.has(file.handle)
+            q.removeFile(file.handle);q.ephemeralFiles.remove(file.handle)
+            return complete(nextId(),if(found)204 else 404,"","")
+        }
         val id = nextId()
         if (oneRecoverySessions.has(session)) {
             val status = oneRecoveryFileDelete(session, id, file.handle)
@@ -701,4 +851,40 @@ fun oneSessionUpdate(var session: OneLiveSession, theme: Theme, iconBase: string
 
 fun oneSession(id: string, app: OneApp, queue: OneLiveQueue): OneLiveSession {
     OneLiveSession(id, app, queue, oneCss(), 0, 0, "", "", [], -1, oneLiveNow(), true, 0, false, 0, Map(), Map(), "", "", "", false, oneRouteFence(), onePresses(), 0, oneRouteScrolls(), false, 0, false, 0)
+}
+
+// The page's answer to a direct picker or part upload. Only a request this queue
+// is waiting on completes, once; anything malformed completes it as failed.
+fun oneDirectAnswer(var q: OneLiveQueue, m: Json): bool {
+    val kind=m.getString("t")
+    if((kind!="pick-direct" && kind!="direct-parts") || !m.get("id").intAvailable())return false
+    val id=m.getInt("id")
+    if(kind=="pick-direct"){
+        val limit=q.directPickers.get(id)
+        if(limit==null)return true
+        q.directPickers.remove(id)
+        if(m.get("error").isString()){q.complete(oneResponsePayload(id,0,"",if(m.getString("error").size<=200)m.getString("error")else "File unavailable"));return true}
+        val files: array<Json> = []
+        val given=m.get("files")
+        if(!given.isArray() || given.values.size>1){q.complete(oneResponsePayload(id,0,"","Invalid direct file"));return true}
+        for(f in given.values){
+            val size=f.get("size")
+            if(!oneDirectHandle(f.getString("handle")) || f.getString("name").size<1 || f.getString("name").size>1024 || f.getString("mime").size>128 || !size.intAvailable() || size.asInt()<0 || size.asInt()>limit){q.complete(oneResponsePayload(id,0,"","Invalid direct file"));return true}
+            files.append(jsonObject(["handle","name","size","mime"],[jsonString(f.getString("handle")),jsonString(f.getString("name")),jsonInteger(size.asInt()),jsonString(f.getString("mime"))]))
+        }
+        q.complete(oneResponsePayload(id,200,jsonStringify(jsonArray(files)),""))
+        return true
+    }
+    if(!q.directUploads.has(id))return true
+    q.directUploads.remove(id)
+    if(m.get("error").isString()){q.complete(oneResponsePayload(id,502,"",if(m.getString("error").size<=200)m.getString("error")else "Direct upload failed"));return true}
+    val parts: array<Json> = []
+    val given=m.get("parts")
+    if(!given.isArray() || given.values.size<1 || given.values.size>oneDirectPartsMax){q.complete(oneResponsePayload(id,502,"","Invalid direct upload answer"));return true}
+    for(p in given.values){
+        if(!p.get("part").intAvailable() || p.get("part").asInt()<1 || p.get("part").asInt()>10000 || p.getString("etag").size<1 || p.getString("etag").size>256){q.complete(oneResponsePayload(id,502,"","Invalid direct upload answer"));return true}
+        parts.append(jsonObject(["part","etag"],[jsonInteger(p.get("part").asInt()),jsonString(p.getString("etag"))]))
+    }
+    q.complete(oneResponsePayload(id,200,jsonStringify(jsonObject(["parts"],[jsonArray(parts)])),""))
+    true
 }
