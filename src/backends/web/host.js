@@ -9,6 +9,68 @@
   if (!boot) return;
   const root = document.getElementById('one-root');
   const style = document.getElementById('one-css');
+
+  // --- older browsers --------------------------------------------------------
+  // A television from 2020 runs Chromium 68. Two things the pages are built on came later: `gap` between
+  // flex items (84), and a <button> that lays its children out as flex (83). Both are measured rather than
+  // read off a version, and a browser that has them skips everything here.
+  const lacks = (html, fine) => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute;visibility:hidden;width:100px';
+    probe.innerHTML = html;
+    document.documentElement.appendChild(probe);
+    const missing = !fine(probe.firstChild);
+    probe.remove();
+    return missing;
+  };
+  const noGap = lacks('<div style="display:flex;flex-direction:column;gap:1px"><div></div><div></div></div>', (box) => box.scrollHeight === 1);
+  const noFlexButton = lacks('<button style="display:flex;flex-direction:column;width:100px;padding:0;border:0"><div></div></button>', (box) => box.firstChild.offsetWidth === 100);
+  // The space `gap` would leave, as a margin on every child but the first: across in a row, down otherwise.
+  // A rule for one width of screen (`@media(…){.o1.o1{gap:8px}}`) stays inside it, its class still doubled.
+  const spaced = (css) => {
+    let out = '';
+    css.replace(/(@media\([^)]*\)\{)?\.(o\d+(?:\.o\d+)?)\{gap:([\d.]+)px\}/g, (_, media, name, size) => {
+      out += `${media || ''}.k-row.${name}>*+*,.k-scrollRow.${name}>*+*{margin-left:${size}px}` +
+        `.${name}:not(.k-row):not(.k-scrollRow):not(.k-stack)>*+*{margin-top:${size}px}${media ? '}' : ''}\n`;
+      return '';
+    });
+    // `:focus-visible` came in 86, and one selector the engine can't read drops the whole rule: plain `:focus` then.
+    css.replace(/\.(o\d+):focus-visible,[^{]*\{([^}]*)\}/g, (_, name, declarations) => { out += `.${name}:focus{${declarations}}\n`; return ''; });
+    return out;
+  };
+  let older = null;
+  if (noGap && style) {
+    older = document.createElement('style');
+    // What else that engine doesn't read: `inset`, `appearance` without a prefix, `overflow-wrap:anywhere`.
+    // A <div> that takes focus shows a ring when clicked, which a <button> doesn't: only the keyboard shows it.
+    older.textContent = '.one-scrim,#one-connecting{top:0;right:0;bottom:0;left:0}.k-pressable{-webkit-appearance:none}.k-text,.k-rich{word-break:break-word}[data-one-pointer] [role=button]:focus{outline:0}\n' + spaced(style.textContent);
+    style.after(older);
+  }
+  // A pressable becomes a <div role="button">, which does lay out as flex. The page and every patch pass through
+  // here, so the two always agree on what an element is.
+  const plain = (scope) => {
+    if (!noFlexButton || !scope) return;
+    for (const button of Array.from(scope.querySelectorAll('button[data-one-press]'))) {
+      const div = document.createElement('div');
+      for (const attr of Array.from(button.attributes)) if (attr.name !== 'type') div.setAttribute(attr.name, attr.value);
+      div.setAttribute('role', 'button');
+      if (!button.hasAttribute('disabled')) div.setAttribute('tabindex', '0');
+      while (button.firstChild) div.appendChild(button.firstChild);
+      button.replaceWith(div);
+      button.__oneNow = div;
+    }
+  };
+  plain(root);
+  if (noFlexButton) {
+    addEventListener('mousedown', () => document.documentElement.setAttribute('data-one-pointer', ''), true);
+    addEventListener('keydown', () => document.documentElement.removeAttribute('data-one-pointer'), true);
+  }
+  if (noFlexButton && root) root.addEventListener('keydown', (e) => {
+    // What a button does by itself: Enter and Space press it.
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.target.getAttribute('role') !== 'button' || !e.target.hasAttribute('data-one-press')) return;
+    e.preventDefault();
+    e.target.click();
+  });
   let revision = boot.r;
   let socket = null;
   let retry = 0;
@@ -53,7 +115,7 @@
   const blocked = () => !!deferredEdit || !!deferredRoute || !!deferredNavigation || !!deferredControls.length || !!bufferNotice;
   const notice = (tooLarge = false, fieldMissing = false) => {
     oversizedEdit = tooLarge;
-    missingDraftField ||= fieldMissing;
+    missingDraftField = missingDraftField || fieldMissing;
     if (!bufferNotice) {
       bufferNotice = document.createElement('div');
       bufferNotice.setAttribute('data-one-backpressure', '');
@@ -619,7 +681,7 @@
       if (!panel.__oneOpened) {
         panel.__oneOpened = true;
         opener = document.activeElement;
-        const first = panel.querySelector('button,a[href],input,textarea');
+        const first = panel.querySelector('button,[role=button][tabindex],a[href],input,textarea');
         if (first) first.focus();
       }
     }
@@ -645,12 +707,17 @@
     // old DOM's feed position was measured above, before its rules disappear.
     if (message.cssReset === true && typeof message.css === 'string') style.textContent = message.css;
     else if (message.css) style.appendChild(document.createTextNode(message.css));
+    if (older && typeof message.css === 'string' && message.css) {
+      if (message.cssReset === true) older.textContent = older.textContent.split('\n')[0] + '\n' + spaced(message.css);
+      else older.appendChild(document.createTextNode(spaced(message.css)));
+    }
     if (message.html != null) {
       const template = document.createElement('template');
       template.innerHTML = message.html;
+      plain(template.content);
       const fresh = template.content.firstElementChild;
       if (root.firstElementChild && fresh) morph(root.firstElementChild, fresh);
-      else if (fresh) root.replaceChildren(fresh);
+      else if (fresh) { root.textContent = ''; root.appendChild(fresh); }
     }
     revision = message.r;
     for (const feed of root.querySelectorAll('[data-one-feed]')) {
@@ -688,7 +755,7 @@
             if (text.length > 8192) throw new Error('Invalid upload response');
             return {ok: response.ok, status: response.status, text: async () => text};
           }
-          await response.body?.cancel();
+          if (response.body) await response.body.cancel();
         } catch (error) {
           if (!boot.proof || attempt >= 15) throw error;
         } finally { clearTimeout(timeout); }
@@ -898,7 +965,7 @@
         try {
           const response = await fetch(`one/cookies${receipt ? '?receipt=1' : ''}`, {method: 'POST', credentials: 'same-origin', headers: {'X-One-Session': boot.s, ...(boot.proof ? {'X-One-Proof': boot.proof} : {})}, redirect: 'error', signal: controller.signal});
           if(!boot.proof || ![502,503,504].includes(response.status) || attempt>=7 || Date.now()>=deadline)return response;
-          await response.body?.cancel();
+          if (response.body) await response.body.cancel();
         } catch(error) { if(!boot.proof || attempt>=7 || Date.now()>=deadline)throw error; }
         finally { clearTimeout(timeout); }
         await new Promise(resolve=>setTimeout(resolve,Math.min(4000,250*2**attempt,Math.max(0,deadline-Date.now()))));
@@ -1169,7 +1236,8 @@
   if (early) {
     early.stop();
     for (const {t: target, k: kind} of early) {
-      if (kind === 'click') target.click();
+      // A press on a button that has since been made a <div> (older browsers) goes to that.
+      if (kind === 'click') (target.__oneNow || target).click();
       else if (kind === 'input') target.dispatchEvent(new Event('input', {bubbles: true}));
       else target.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
     }
