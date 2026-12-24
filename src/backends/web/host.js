@@ -43,7 +43,9 @@
     older = document.createElement('style');
     // What else that engine doesn't read: `inset`, `appearance` without a prefix, `overflow-wrap:anywhere`.
     // A <div> that takes focus shows a ring when clicked, which a <button> doesn't: only the keyboard shows it.
-    older.textContent = '.one-scrim,#one-connecting{top:0;right:0;bottom:0;left:0}.k-pressable{-webkit-appearance:none}.k-text,.k-rich{word-break:break-word}[data-one-pointer] [role=button]:focus{outline:0}\n' + spaced(style.textContent);
+    // Before 72 a column inside a scrolling column could be squeezed below its content, so a long chat's
+    // messages lay on top of each other: what scrolls keeps its height.
+    older.textContent = '.one-scrim,#one-connecting{top:0;right:0;bottom:0;left:0}.k-pressable{-webkit-appearance:none}.k-text,.k-rich{word-break:break-word}[data-one-pointer] [role=button]:focus{outline:0}.k-feed>*,.k-scroll>*{flex-shrink:0}\n' + spaced(style.textContent);
     style.after(older);
   }
   // A pressable becomes a <div role="button">, which does lay out as flex. The page and every patch pass through
