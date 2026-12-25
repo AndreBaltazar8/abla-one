@@ -1,3 +1,4 @@
+import "abla/integer"
 import "style.ab"
 import "abla/text"
 
@@ -161,16 +162,7 @@ fun oneViewportMatches(state: string, width: int): bool {
 }
 
 fun oneParseInt(value: string, fallback: int): int {
-    if (value.size == 0) return fallback
-    var negative = value[0] == 45
-    var index = if (negative) 1 else 0
-    if (index >= value.size) return fallback
-    var result = 0
-    while (index < value.size) {
-        val byte = value[index]
-        if (byte < 48 || byte > 57) return fallback
-        result = result * 10 + byte - 48
-        index = index + 1
-    }
-    if (negative) -result else result
+    // Parse the sign with the digits so the minimum int is representable.
+    if (value.size > 0 && value[0] == 45) return value.parseInt() ?? fallback
+    value.parseDigits() ?? fallback
 }

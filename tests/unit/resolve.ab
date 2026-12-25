@@ -19,6 +19,17 @@ fun sample(): Theme {
 }
 
 fun main: int {
+    expectEqual(oneParseInt("", 42), 42, "empty")
+    expectEqual(oneParseInt("-", 42), 42, "sign alone")
+    expectEqual(oneParseInt("+1", 42), 42, "no plus sign")
+    expectEqual(oneParseInt("-001", 42), -1, "negative with leading zeros")
+    expectEqual(oneParseInt(" 1", 42), 42, "no whitespace")
+    expectEqual(oneParseInt("1x", 42), 42, "no trailing junk")
+    expectEqual(oneParseInt("9223372036854775807", 42), 9223372036854775807, "maximum")
+    expectEqual(oneParseInt("-9223372036854775808", 42), -9223372036854775807 - 1, "minimum")
+    expectEqual(oneParseInt("9223372036854775808", 42), 42, "above maximum")
+    expectEqual(oneParseInt("-9223372036854775809", 42), 42, "below minimum")
+    expectEqual(oneParseInt("18446744073709551617", 42), 42, "overflow must not wrap to one")
     val t = sample()
     expectEqual(t.value("@brand", "android"), "#193c30", "plain token")
     expectEqual(t.value("@brand", "epaper"), "#000000", "target-scoped token")
