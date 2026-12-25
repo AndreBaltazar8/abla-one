@@ -203,7 +203,17 @@ fun oneEventPlaceKind(place: string): string {
 //
 // Across a move to another route an id is translated only when nothing the person reads changed
 // (`screen`), or for a field the app says is the same field on both (`Node.sameField`).
-class OneEventMap(val byId: Map<int, string>, val byPlace: Map<string, int>, val says: Map<string, string>, val fieldIds: Map<string, int>, val fieldOf: Map<int, string>, var screen: int) {
+class OneEventMap(val byId: Map<int, string>, val byPlace: Map<string, int>, val says: Map<string, string>, val fieldIds: Map<string, int>, val fieldOf: Map<int, string>, var screen: int,
+    var mixedScreen: bool = false, val mixedFields: Map<int, bool> = Map()) {
+    // Events carry a revision, not the particular render within it. Keep the latest
+    // snapshot for display and remember ambiguity even if a later render changes back.
+    fun inheritRevision(previous: OneEventMap): void {
+        mixedScreen = previous.mixedScreen || previous.screen != screen
+        for (id in byId.keys()) {
+            if (previous.mixedFields.has(id) || previous.fieldOf.get(id) != fieldOf.get(id)) mixedFields.set(id, true)
+        }
+        return
+    }
     fun translate(older: OneEventMap, id: int): int {
         val place = older.byId.get(id)
         if (place == null) return 0
@@ -248,7 +258,8 @@ fun oneEventLanding(maps: array<OneEventMap>, age: int, id: int, moved: bool): i
     if (age < 0 || age >= maps.size) return 0
     val current = maps[maps.size - 1]
     val older = maps[maps.size - 1 - age]
-    if (moved && older.screen != current.screen) {
+    if (moved && older.mixedFields.has(id)) return 0
+    if (moved && (older.mixedScreen || older.screen != current.screen)) {
         val field = older.fieldOf.get(id)
         return if (field != null) current.fieldIds.get(field) ?? 0 else 0
     }

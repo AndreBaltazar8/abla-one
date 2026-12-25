@@ -1,0 +1,148 @@
+import "abla/test"
+import "abla/json"
+import "../../src/backends/web_session.ab"
+import "../../src/backends/web_checkpoint.ab"
+import "../../src/core/ui.ab"
+import "../../src/core/node.ab"
+import "../../src/core/theme.ab"
+import "../../src/core/style.ab"
+import "../../src/kit/theme.ab"
+
+// The controls keep their places and labels. Only the text outside them or the
+// input's cross-route identity changes. A delayed Pay must never pay a different bill.
+class Bills(var number: int, val destination: int, var field: string = "name", var paid: int = 0, var typed: string = "") : OneApp {
+    fun render(var ui: Ui): Node = column(style(), [
+        text("Bill $number", style()),
+        pressable(ui.press { paid = number }, style(), [text("Pay", style())]),
+        input("", "Customer", ui.change { value -> typed = value }, style()).sameField(field)
+    ])
+    fun receive(kind: string, value: string): void {
+        if (kind == "refresh") number = 1
+        if (kind == "field") field = "other"
+        if (kind == "route" && value == "/b") {
+            number = destination
+            field = "name"
+        }
+        return
+    }
+}
+
+fun startBills(app: Bills, canvas: bool, theme: Theme): OneLiveSession {
+    val queue = oneLiveQueue()
+    queue.browser = true
+    queue.routes.start("/a")
+    var s = oneSession("bills", app, queue)
+    s.canvas = canvas
+    s.deliverRoutes()
+    oneSessionUpdate(s, theme, "/i")
+    s
+}
+
+fun moveBills(var s: OneLiveSession, theme: Theme): void {
+    s.queue.routes.arrive("/b", 77)
+    s.deliverRoutes()
+    oneSessionUpdate(s, theme, "/i")
+    return
+}
+
+fun checkBills(canvas: bool, destination: int): void {
+    val theme = oneDefaultTheme()
+    val app = Bills(2, destination)
+    var s = startBills(app, canvas, theme)
+    val before = s.revision
+    s.receive("refresh", "")
+    val tick = oneSessionUpdate(s, theme, "/i")
+    val after = s.revision
+    expect(tick != "" && before == after, "a visible tick updates content without aging controls")
+    s.receive("refresh", "")
+    expectEqual(oneSessionUpdate(s, theme, "/i"), "", "the next identical tick sends nothing")
+    expectEqual(s.revision, before, "the revision is still current")
+    expectEqual(s.maps[s.maps.size - 1].screen, oneEventMap(s.tree(theme)).screen, "the latest screen is recorded")
+    moveBills(s, theme)
+    expectEqual(app.number, destination, "arrived on the new bill")
+    // The destination can match either the first or the last render of this revision.
+    s.event(theme, if (destination == 1) before else after, 1, "")
+    expectEqual(app.paid, 0, "an ambiguous press cannot cross a route, canvas=$canvas destination=$destination")
+    s.event(theme, before, oneChangeBase + 1, "Sue")
+    expectEqual(app.typed, "Sue", "an explicit stable field can cross")
+    return
+}
+
+fun checkField(canvas: bool): void {
+    val t = oneDefaultTheme()
+    val app = Bills(2, 3)
+    var s = startBills(app, canvas, t)
+    val shown = s.revision
+    s.receive("field", "")
+    oneSessionUpdate(s, t, "/i")
+    expectEqual(shown, s.revision, "field metadata alone keeps the revision")
+    expectEqual(s.maps[0].fieldOf.get(oneChangeBase + 1) ?? "", "other", "field mapping refreshed")
+    moveBills(s, t)
+    s.event(t, shown, oneChangeBase + 1, "old")
+    expectEqual(app.typed, "", "a reused field ID cannot cross routes")
+    return
+}
+
+// Recreate the previous wire format by retaining just the original map and event keys.
+fun oldCheckpoint(saved: Json): string {
+    val maps: array<Json> = []
+    for (map in saved.get("maps").values) {
+        val events: array<Json> = []
+        for (e in map.get("events").values) {
+            events.append(jsonObject(["id", "place", "says", "field"], [e.get("id"), e.get("place"), e.get("says"), e.get("field")]))
+        }
+        maps.append(jsonObject(["screen", "events"], [map.get("screen"), jsonArray(events)]))
+    }
+    val values: array<Json> = []
+    for (key in saved.keys) values.append(if (key == "maps") jsonArray(maps) else saved.get(key))
+    jsonStringify(jsonObject(saved.keys, values))
+}
+
+fun checkRestore(legacy: bool, mixed: bool): void {
+    val t = oneDefaultTheme()
+    val app = Bills(2, 2)
+    var s = startBills(app, false, t)
+    val before = s.revision
+    if (mixed) {
+        s.receive("refresh", "")
+        s.receive("field", "")
+        oneSessionUpdate(s, t, "/i")
+        // Returning to the original screen and field cannot remove the uncertainty.
+        app.number = 2
+        app.field = "name"
+        s.changed = true
+        oneSessionUpdate(s, t, "/i")
+    }
+    val saved = oneCheckpoint(s, jsonObject([], []))
+    val read = oneCheckpointRead(if (legacy) oldCheckpoint(jsonParse(saved).value) else saved)
+    expect(read != null, "checkpoint loads, legacy=$legacy")
+    if (read == null) return
+    oneCheckpointRestore(s, read)
+    oneSessionUpdate(s, t, "/i")
+    moveBills(s, t)
+    s.event(t, before, 1, "")
+    s.event(t, before, oneChangeBase + 1, "Sue")
+    expectEqual(app.paid, if (legacy || mixed) 0 else 2, "restored press, legacy=$legacy mixed=$mixed")
+    expectEqual(app.typed, if (legacy || mixed) "" else "Sue", "restored field, legacy=$legacy mixed=$mixed")
+    return
+}
+
+fun main: int {
+    checkRestore(false, false)
+    checkRestore(false, true)
+    checkRestore(true, false)
+    for (canvas in [false, true]) {
+        checkBills(canvas, 1)
+        checkBills(canvas, 2)
+        checkField(canvas)
+        val app = Bills(2, 2)
+        val t = oneDefaultTheme()
+        var s = startBills(app, canvas, t)
+        val before = s.revision
+        s.receive("refresh", "")
+        oneSessionUpdate(s, t, "/i")
+        s.event(t, before, 1, "")
+        expectEqual(app.paid, 1, "same-route press still reaches the same control")
+    }
+    testsPassed()
+}

@@ -27,9 +27,10 @@ fun oneCheckpointMap(map: OneEventMap): Json {
     val events: array<Json> = []
     for (id in map.byId.keys()) {
         val place = map.byId.get(id) ?? ""
-        events.append(jsonObject(["id", "place", "says", "field"], [jsonInteger(id), jsonString(place), jsonString(map.says.get(place) ?? ""), jsonString(map.fieldOf.get(id) ?? "")]))
+        events.append(jsonObject(["id", "place", "says", "field", "mixedField"],
+            [jsonInteger(id), jsonString(place), jsonString(map.says.get(place) ?? ""), jsonString(map.fieldOf.get(id) ?? ""), jsonBoolean(map.mixedFields.has(id))]))
     }
-    jsonObject(["screen", "events"], [jsonInteger(map.screen), jsonArray(events)])
+    jsonObject(["screen", "events", "mixedScreen"], [jsonInteger(map.screen), jsonArray(events), jsonBoolean(map.mixedScreen)])
 }
 
 fun oneCheckpointFiles(session: OneLiveSession): Json {
@@ -141,10 +142,12 @@ fun oneCheckpointValid(value: Json): bool {
     if (!maps.isArray() || maps.values.size > 8 || maps.values.size > value.get("revision").asInt()) return false
     for (map in maps.values) {
         if (!map.isObject() || !oneCheckpointInt(map.get("screen")) || !map.get("events").isArray() || map.get("events").values.size > 4096) return false
+        if (map.has("mixedScreen") && !map.get("mixedScreen").isBoolean()) return false
         val ids: Map<int, bool> = Map()
         val places: Map<string, bool> = Map()
         for (event in map.get("events").values) {
             if (!event.isObject() || !oneCheckpointCounter(event.get("id")) || event.get("id").asInt() == 0) return false
+            if (event.has("mixedField") && !event.get("mixedField").isBoolean()) return false
             for (key in ["place", "says", "field"]) if (!event.get(key).isString() || event.get(key).asString().size > 8192) return false
             val id = event.get("id").asInt()
             val place = event.get("place").asString()
@@ -188,10 +191,13 @@ fun oneCheckpointRestore(var session: OneLiveSession, value: Json): void {
     session.maps.clear()
     for (saved in value.get("maps").values) {
         val map = OneEventMap(Map(), Map(), Map(), Map(), Map(), saved.get("screen").asInt())
+        // Older checkpoints cannot vouch for which screen or field an event came from.
+        map.mixedScreen = !saved.has("mixedScreen") || saved.get("mixedScreen").asBoolean()
         for (event in saved.get("events").values) {
             val id = event.get("id").asInt()
             val place = event.get("place").asString()
             val field = event.get("field").asString()
+            if (!event.has("mixedField") || event.get("mixedField").asBoolean()) map.mixedFields.set(id, true)
             map.byId.set(id, place)
             map.byPlace.set(place, id)
             map.says.set(place, event.get("says").asString())

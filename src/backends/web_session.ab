@@ -634,12 +634,15 @@ class OneLiveSession(
         lang = root.attr("page.lang")
         meta = oneWebPageMeta(root)
         document = root.attr("page.flow") == "document"
-        // The same controls keep their revision: a screen that re-renders with no change to them (a
-        // poll, a clock) doesn't age what's on the page, which gets no patch for it.
+        // A poll or clock tick with the same controls keeps the revision. Refresh
+        // the route metadata even when the page needs no patch.
         val map = oneEventMap(root)
         if (maps.size == 0 || queue.routes.epoch != fence.epoch || !map.same(maps[maps.size - 1])) {
             revision = revision + 1
             maps.append(map)
+        } else {
+            map.inheritRevision(maps[maps.size - 1])
+            maps[maps.size - 1] = map
         }
         fence.rendered(queue.routes, revision)
         oneEventMapsBound(maps, 8)
