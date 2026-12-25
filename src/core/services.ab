@@ -1,3 +1,4 @@
+import "abla/text"
 import "abla/json"
 import "abla/array"
 import "routes.ab"

@@ -20,7 +20,7 @@ test: .abla/packages
 	$(NIX) '$(ABLAC) build tools/check-native-build-roots.ab -o build/check-native-build-roots --fast'
 	./build/check-native-build-roots "$(CURDIR)" --self-test
 	$(NIX) '$(ABLAC) test $(TESTS)'
-	tests/thin_config.sh
+	$(NIX) 'ABLAC="$(ABLAC)" tests/thin_config.sh'
 	tests/android_shell.sh
 	$(NIX) 'ABLAC=$(ABLAC) tests/layout_size.sh'
 	$(NIX) 'ABLAC=$(ABLAC) tests/state_size.sh'

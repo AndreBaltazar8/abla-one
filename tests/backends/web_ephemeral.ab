@@ -1,3 +1,4 @@
+import "abla/text"
 import "../../src/backends/web_recovery_store.ab"
 import "../../src/backends/web_session.ab"
 import "abla/crypto"

@@ -91,9 +91,12 @@ and server at the same SDK revision as described above.
 
 ## Tests
 
-The provider and iOS checks of the current source use released ablac 0.2.73. Prepare
+The provider and iOS checks of the current source use released ablac 0.2.97. Prepare
 the locked development dependencies with `ablac package update --project .`
-before a fresh checkout's host tests. Optional mobile backends use the immutable
+before a fresh checkout's host tests. Set `ABLAC` to an absolute compiler path
+to use it for the host tests, including the thin configuration tool.
+
+Optional mobile backends use the immutable
 provider in `src/mobile_source.ab`; the development manifest seeds that same
 dependency without importing its runtime into the web/core entry. When changing
 its revision, update the manifest, provider and committed lock together.
