@@ -7,13 +7,21 @@ import "../../src/core/node.ab"
 import "../../src/core/theme.ab"
 import "../../src/core/style.ab"
 import "../../src/kit/theme.ab"
+import "../../src/kit/kit.ab"
 
-// The controls keep their places and labels. Only the text outside them or the
-// input's cross-route identity changes. A delayed Pay must never pay a different bill.
-class Bills(var number: int, val destination: int, var field: string = "name", var paid: int = 0, var typed: string = "") : OneApp {
+// By default the controls keep their places and labels. The route tests vary only
+// the text outside them or the field identity. The same-route tests also vary the button.
+class Bills(var number: int, val destination: int, var field: string = "name", var paid: int = 0, var typed: string = "",
+    val specific: bool = false, val keyed: bool = false) : OneApp {
+    fun pay(id: int): void {
+        paid = id
+        return
+    }
     fun render(var ui: Ui): Node = column(style(), [
         text("Bill $number", style()),
-        pressable(ui.press { paid = number }, style(), [text("Pay", style())]),
+        if (specific) button(ui, "Pay bill $number", "primary", ui.press { pay(number) }, style())
+        else if (keyed) button(ui, "Pay", "primary", ui.press { pay(number) }, style()).keyed("bill-$number")
+        else pressable(ui.press { paid = number }, style(), [text("Pay", style())]),
         input("", "Customer", ui.change { value -> typed = value }, style()).sameField(field)
     ])
     fun receive(kind: string, value: string): void {
@@ -143,6 +151,25 @@ fun main: int {
         oneSessionUpdate(s, t, "/i")
         s.event(t, before, 1, "")
         expectEqual(app.paid, 1, "same-route press still reaches the same control")
+
+        val keyed = Bills(2, 2, keyed = true)
+        var keyedPage = startBills(keyed, canvas, t)
+        val oldKey = keyedPage.revision
+        keyedPage.receive("refresh", "")
+        oneSessionUpdate(keyedPage, t, "/i")
+        expect(keyedPage.revision != oldKey, "the key changed the control's place")
+        keyedPage.event(t, oldKey, 1, "")
+        expectEqual(keyed.paid, 1, "a unique Pay can move to another key on the same route")
+
+        val labelled = Bills(2, 2, specific = true)
+        var page = startBills(labelled, canvas, t)
+        val onTwo = page.revision
+        page.receive("refresh", "")
+        oneSessionUpdate(page, t, "/i")
+        page.event(t, onTwo, 1, "")
+        expectEqual(labelled.paid, 0, "Pay bill 2 cannot become Pay bill 1 on the same route")
+        page.event(t, page.revision, 1, "")
+        expectEqual(labelled.paid, 1, "the current bill's own press still lands")
     }
     testsPassed()
 }

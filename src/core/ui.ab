@@ -25,6 +25,15 @@ class Ui(
     var changes: int,
     var handled: bool
 ) {
+    /** Registers a press for this render. To tie it to a particular bill, include the
+     * bill number in the button itself, for example
+     * `button(ui, "Pay bill $number", "primary", ui.press { pay(number) }, style())`.
+     * After a refresh on the same route, a delayed press can still land on a control
+     * with the same label and contents. A heading outside the button doesn't count.
+     * `.keyed(...)` alone doesn't protect the press. If each bill has just one
+     * "Pay" button, the matcher can treat it as a moved control and the press
+     * still lands on the other bill.
+     * Check the bill again when processing the payment. */
     fun press(var handler: FnMut() -> void): int {
         presses = presses + 1
         if (!handled && presses == dispatchId) {
