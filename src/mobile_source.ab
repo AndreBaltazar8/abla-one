@@ -4,5 +4,5 @@
 // generating the application's package lock; no root override exists yet.
 compile fun oneMobileSource(): ImportSource = gitImportSource(
     "abla-mobile", "https://github.com/AndreBaltazar8/abla-mobile.git", "rev",
-    "9315358923809923cbe7774a1d59d723c39768dd"
+    "98a5d4722e61f40bed3403874f358be7a60a979a"
 )
