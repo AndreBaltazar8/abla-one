@@ -14,6 +14,10 @@ class Counter(var count: int by State(0)) : OneApp {
 }
 ```
 
+One needs [abla-ui](https://github.com/AndreBaltazar8/abla-ui) beside its checkout, so it can't be added as a package
+yet: `ablac package update` stops with `error[E_PACKAGE_IMPORT_OUTSIDE]: …/abla-ui/src/revision.ab (an import out of its
+package): a dependency's module imports only its own files, other packages by name and the standard library`.
+
 ## Status (M1)
 
 | Part | State |
