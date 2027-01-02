@@ -425,15 +425,6 @@ compile fun oneRemotePrefixes(): array<string> {
     prefixes
 }
 
-// How to call a function here: under its module's prefix when it came through an alias.
-compile fun oneRemoteFunctionName(function: int, route: string): string {
-    val digits = "0123456789abcdef"
-    var hex = ""
-    for (b in compiler.functionModuleIdentity(function)) hex = "$hex${digits.slice(b / 16, b / 16 + 1)}${digits.slice(b % 16, b % 16 + 1)}"
-    val full = "__abla_module_${hex}__$route"
-    if (compilerFindFunction(full) >= 0) full else route
-}
-
 // A function's own name, without that prefix.
 compile fun oneRemoteRoute(name: string): string {
     var start = 0
@@ -698,7 +689,7 @@ compile fun oneRemoteWriteRoutes(var source: OneRemoteSource): void {
             cases = ""
         }
         val route = oneRemoteRoute(compiler.functionName(function))
-        val full = oneRemoteFunctionName(function, route)
+        val full = compiler.functionIdentity(function)
         val retired = oneRemoteRetiredReason(function)
         if (oneRemoteIsRetired(function)) cases = "$cases    if (route == \"$route\") return OneServerReply(410, jsonStringify(jsonString(\"$retired\")))\n"
         else {
@@ -723,7 +714,8 @@ compile fun oneRemoteWriteRoutes(var source: OneRemoteSource): void {
         }
     }
     oneRemoteAppend(source, "fun ${oneRemoteDispatchName(part)}(route: string, body: Json, caller: OneCaller): OneServerReply {\n    if (!body.isObject()) return OneServerReply(400, jsonStringify(jsonString(\"invalid arguments\")))\n$cases    OneServerReply(404, jsonStringify(jsonString(\"no such route\")))\n}\n")
-    if (compilerFindFunction("oneServerAnswer") >= 0) oneRemoteAppend(source, "fun oneServerHandler(request: HttpRequest): HttpResponse = oneServerAnswer(request, oneServerDispatch)\n")
+    val answer = compilerFindFunction("oneServerAnswer")
+    if (answer >= 0) oneRemoteAppend(source, "fun oneServerHandler(request: HttpRequest): HttpResponse = ${compiler.functionIdentity(answer)}(request, oneServerDispatch)\n")
     return
 }
 

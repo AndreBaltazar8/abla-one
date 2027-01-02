@@ -10,12 +10,14 @@ trap 'rm -rf "$work"; [ "$pid" != 0 ] && kill "$pid" 2>/dev/null' EXIT
 # The copied application imports the same UI sibling as the repository.
 ln -s "$(dirname "$PWD")/abla-ui" "$work/abla-ui" || exit 1
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', expected '$3'"; failed=1; fi; }
+# A generated error name can also appear on a detail line. Count only the diagnostic itself.
 
 copy() { rm -rf "$work/p"; mkdir -p "$work/p/tests"; cp -r src "$work/p/"; cp -r tests/remote "$work/p/tests/"; cp tests/port.ab "$work/p/tests/"; }
 build() { (cd "$work/p/tests/remote/app" && "$ablac" build "$1" -o "$work/$2" --fast 2>&1); }
 
 shop="$work/p/tests/remote/server/shop.ab"
 if [ "${1:-}" != "--large-only" ]; then
+ABLAC="$ablac" tests/remote/route-identity.sh || exit 1
 ABLAC="$ablac" tests/remote/lock-order.sh || exit 1
 ABLAC="$ablac" tests/remote/lock-index.sh || exit 1
 ABLAC="$ablac" tests/remote/generation-index.sh || exit 1
@@ -126,11 +128,11 @@ check "and is recorded" "$(grep -c '^route added' "$lock")" 1
 cp "$shop" "$work/shop"
 sed -i 's/fun ping(): string = "pong"/fun ping(): int = 1/' "$shop"
 build server.ab server > "$work/log"; check "changing a route fails" "$?" 1
-check "naming it" "$(grep -c 'route_ping_changed' "$work/log")" 1
+check "naming it" "$(grep -c '^error.*route_ping_changed' "$work/log")" 1
 cp "$work/shop" "$shop"
 sed -i '/^@server$/{N;/fun ping/d}' "$shop"
 build server.ab server > "$work/log"; check "removing a route fails" "$?" 1
-check "naming it" "$(grep -c 'route_ping_was_removed' "$work/log")" 1
+check "naming it" "$(grep -c '^error.*route_ping_was_removed' "$work/log")" 1
 cp "$work/shop" "$shop"
 sed -i 's/val sku: string, val count: int/val sku: int, val count: int/; s/Line("a", 2)/Line(1, 2)/' "$shop"
 build server.ab server > "$work/log"; check "changing a field fails" "$?" 1
@@ -146,14 +148,14 @@ cp "$work/shop" "$shop"
 copy
 printf '\nclass Bad(val run: () -> int)\n@server\nfun bad(): Bad = Bad({ 1 })\n' >> "$shop"
 build server.ab server > "$work/log"; check "a closure fails" "$?" 1
-check "naming the field" "$(grep -c 'bad__result_run' "$work/log")" 1
+check "naming the field" "$(grep -c '^error.*bad__result_run' "$work/log")" 1
 
 # A route named like one of the live server's own paths would never be reached.
 for name in live upload cookies host canvas fonts thin; do
   copy
   printf '\n@server\nfun %s(): int = 1\n' "$name" >> "$shop"
   build server.ab server > "$work/log"; check "a route named $name fails" "$?" 1
-  check "and says so" "$(grep -c "route_${name}_is_reserved" "$work/log")" 1
+  check "and says so" "$(grep -c "^error.*route_${name}_is_reserved" "$work/log")" 1
 done
 copy
 printf '\n@server\nfun livestock(): int = 1\n' >> "$shop"
@@ -200,6 +202,6 @@ for kind in declaration parts; do
   copy
   cp "tests/remote/large/reject-$kind.ab" "$work/p/tests/remote/app/reject.ab"
   build reject.ab reject > "$work/log"; check "oversized $kind is a hard compile failure" "$?" 1
-  check "oversized $kind names remote generation" "$(grep -c 'ONE_ERROR__remote_' "$work/log" | head -1)" 1
+  check "oversized $kind names remote generation" "$(grep -c '^error.*ONE_ERROR__remote_' "$work/log" | head -1)" 1
 done
 exit $failed
