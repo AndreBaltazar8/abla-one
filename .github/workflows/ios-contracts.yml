@@ -22,35 +22,59 @@ jobs:
       - uses: AndreBaltazar8/setup-abla@f13f659af61ed16f0f2568964ff5b5f3344ec70a # signed Abla releases
         with:
           version: ${{ inputs.compiler_version || '0.2.117' }}
-      - name: Lock and compile exact public package modules
+      - name: Lock and compile Mobile's iOS modules from a fresh project
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/ios-package-consumer"
-          cd "$RUNNER_TEMP/ios-package-consumer"
+          mkdir -p "$RUNNER_TEMP/ios-package-consumer/mobile"
+          cd "$RUNNER_TEMP/ios-package-consumer/mobile"
           cat > abla.toml <<'EOF'
-          name = "ios-package-consumer"
+          name = "ios-mobile-consumer"
           version = "0.0.1"
           entry = "main.ab"
+
+          [dependencyCompileCapabilities]
+          abla-mobile = ["trusted.native"]
           EOF
           cat > main.ab <<'EOF'
           compile fun mobileSource(): ImportSource = gitImportSource(
               "abla-mobile", "https://github.com/AndreBaltazar8/abla-mobile.git",
-              "rev", "6d9cfaf574031729d2426565c47bad9c20712a47")
-          compile fun oneSource(): ImportSource = gitImportSource(
-              "abla-one", "https://github.com/AndreBaltazar8/abla-one.git",
-              "rev", "0ab017ff459d71c603c0b649cdd5739b3bae8ef6")
+              "rev", "f35306a9cfc7e567e0a123b58631a79d98db4f05")
           import importSubpath(mobileSource(), "ios_runtime")
           import importSubpath(mobileSource(), "ios_build")
-          import importSubpath(oneSource(), "backends/ios")
-          fun services(): OneServices = OneIosServices()
           fun main: int = mobileIosApplicationProtocolVersion() - 1
           EOF
           ablac package update --project .
-          # These fixed public package revisions predate strict imports.
-          ablac build main.ab --emit object -o consumer.o --fast --no-cache --flat-imports
+          ablac check main.ab
+          ablac build main.ab --emit object -o consumer.o --fast --no-cache
           nm -gU consumer.o > symbols.txt
           test "$(grep -c ' _abla_mobile_application_protocol_version$' symbols.txt)" = 1
+      - name: Lock and compile One's iOS backend from a fresh project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ios-package-consumer/one"
+          cd "$RUNNER_TEMP/ios-package-consumer/one"
+          cat > abla.toml <<'EOF'
+          name = "ios-one-consumer"
+          version = "0.0.1"
+          entry = "main.ab"
+
+          [dependencyCompileCapabilities]
+          abla-mobile = ["trusted.native"]
+          EOF
+          cat > main.ab <<'EOF'
+          compile fun oneSource(): ImportSource = gitImportSource(
+              "abla-one", "https://github.com/AndreBaltazar8/abla-one.git",
+              "rev", "0ab017ff459d71c603c0b649cdd5739b3bae8ef6")
+          import importSubpath(oneSource(), "backends/ios")
+          fun services(): OneServices = OneIosServices()
+          fun main: int = 0
+          EOF
+          ablac package update --project .
+          # Later revisions of One import abla-ui by its path beside the checkout, which a package may not do
+          # (E_PACKAGE_IMPORT_OUTSIDE). This one predates strict imports.
+          ablac build main.ab --emit object -o consumer.o --fast --no-cache --flat-imports
       - name: Retain consumer lock and object metadata
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
