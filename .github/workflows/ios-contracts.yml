@@ -7,7 +7,7 @@ on:
       compiler_version:
         description: Released compiler with generated copy methods and mapped arrays
         required: true
-        default: 0.2.97
+        default: 0.2.117
         type: string
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       # not accidentally satisfy a broken public-package import.
       - uses: AndreBaltazar8/setup-abla@f13f659af61ed16f0f2568964ff5b5f3344ec70a # signed Abla releases
         with:
-          version: ${{ inputs.compiler_version || '0.2.67' }}
+          version: ${{ inputs.compiler_version || '0.2.117' }}
       - name: Lock and compile exact public package modules
         shell: bash
         run: |
@@ -86,7 +86,7 @@ jobs:
           persist-credentials: false
       - uses: AndreBaltazar8/setup-abla@f13f659af61ed16f0f2568964ff5b5f3344ec70a # signed Abla releases
         with:
-          version: ${{ inputs.compiler_version || '0.2.97' }}
+          version: ${{ inputs.compiler_version || '0.2.117' }}
       - name: Test existing contracts and the iOS encoder
         working-directory: abla-one
         shell: bash
