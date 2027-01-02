@@ -319,7 +319,7 @@ class OneRecordedServices(var next: int, val log: array<string>, val requests: a
         oneAppRoutes.forward()
         return
     }
-    fun last(): string = if (log.size == 0) "" else log[log.size - 1]
+    fun last(): string = log.last() ?? ""
     fun lastRequest(): OneRequest = requests[requests.size - 1]
 }
 
@@ -328,20 +328,7 @@ fun oneRecordedServices(): OneRecordedServices = OneRecordedServices(0, [], [])
 fun oneResponsePayload(requestId: int, status: int, body: string, error: string): string =
     jsonStringify(jsonObject(["requestId", "status", "body", "error"], [jsonInteger(requestId), jsonInteger(status), jsonString(body), jsonString(error)]))
 
-fun oneLowerAscii(value: string): string {
-    var out = ""
-    var start = 0
-    var i = 0
-    while (i < value.size) {
-        val b = value[i]
-        if (b >= 65 && b <= 90) {
-            out = "$out${value.slice(start, i)}${"abcdefghijklmnopqrstuvwxyz".slice(b - 65, b - 64)}"
-            start = i + 1
-        }
-        i = i + 1
-    }
-    "$out${value.slice(start, value.size)}"
-}
+fun oneLowerAscii(value: string): string = value.lowercase()
 
 // A file already obtained with send(...saveToFile()), not a URL or native path.
 // Authorization belongs to that HTTP request and never appears in an Android intent.
@@ -357,7 +344,7 @@ val oneDirectFileMax = 68719476736
 val oneDirectPartsMax = 100
 fun oneDirectHandle(handle: string): bool {
     if (handle.size != 39 || !handle.startsWith("direct-")) return false
-    for (c in handle.slice(7, handle.size)) if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) return false
+    for (c in handle.slice(7, handle.size)) if (!(asciiIsDigit(c) || (c >= 97 && c <= 102))) return false
     true
 }
 fun oneDirectUrl(url: string): bool =

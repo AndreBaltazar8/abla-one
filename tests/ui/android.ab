@@ -90,7 +90,7 @@ fun xmlDecode(raw: string): string {
                 var i = if (hex) 2 else 1
                 while (i < name.size) {
                     val c = name[i]
-                    val digit = if (c >= 48 && c <= 57) c - 48 else if (c >= 97 && c <= 102) c - 87 else if (c >= 65 && c <= 70) c - 55 else 0
+                    val digit = if (asciiIsDigit(c)) c - 48 else if (c >= 97 && c <= 102) c - 87 else if (c >= 65 && c <= 70) c - 55 else 0
                     scalar = scalar * (if (hex) 16 else 10) + digit
                     i = i + 1
                 }
@@ -108,7 +108,7 @@ fun boundsOf(text: string): array<int> {
     var value = 0
     var inNumber = false
     for (c in text) {
-        if (c >= 48 && c <= 57) { value = value * 10 + c - 48; inNumber = true }
+        if (asciiIsDigit(c)) { value = value * 10 + c - 48; inNumber = true }
         else if (inNumber) { numbers.append(value); value = 0; inNumber = false }
     }
     if (inNumber) numbers.append(value)

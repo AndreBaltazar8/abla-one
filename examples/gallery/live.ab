@@ -1,3 +1,4 @@
+import "abla/text"
 import "../../tests/port.ab"
 import "abla/http"
 import "abla/net"
@@ -15,7 +16,7 @@ import "../../src/kit/theme.ab"
 fun icons(request: HttpRequest): HttpResponse {
     val name = request.parameter("name")
     var valid = name.size > 4 && name.size < 64
-    for (byte in name) if (!((byte >= 97 && byte <= 122) || byte == 95 || byte == 46)) valid = false
+    for (byte in name) if (!(asciiIsLower(byte) || byte == 95 || byte == 46)) valid = false
     if (!valid) return httpText("not found", 404)
     HttpResponse(200, [HttpHeader("Content-Type", "image/svg+xml")], linuxReadFile("build/gallery/icons/$name", 65536))
 }

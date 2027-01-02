@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/http"
 import "abla/io"
 import "abla/net"
@@ -303,7 +304,7 @@ fun oneLiveUpgradeResponse(request: HttpRequest): HttpResponse {
     for (token in request.header("sec-websocket-protocol").split(",")) if (token.trim() == oneLiveProtocol) offered = true
     if (response.status != 101 || !offered) return response
     val headers: array<HttpHeader> = []
-    for (header in response.headers) headers.append(header)
+    headers.appendAll(response.headers)
     headers.append(HttpHeader("Sec-WebSocket-Protocol", oneLiveProtocol))
     HttpResponse(101, headers, response.body)
 }
@@ -447,7 +448,7 @@ fun OneLiveServer.endSession(index: int): void {
         i = i + 1
     }
     sessions.clear()
-    for (session in kept) sessions.append(session)
+    sessions.appendAll(kept)
     return
 }
 
@@ -699,7 +700,7 @@ fun OneLiveServer.httpWithPeer(slot: int, peer: SocketPeerAddress?): void {
         HttpResponse(200, [HttpHeader("Content-Type", "text/javascript; charset=utf-8"), HttpHeader("Cache-Control", "no-cache")], hostSource)
         else if (request.path == "/one/canvas.js")
         HttpResponse(200, [HttpHeader("Content-Type", "text/javascript; charset=utf-8"), HttpHeader("Cache-Control", "no-cache")], linuxReadFile(oneLiveSibling(options.hostScript, "canvas.js"), 1048576))
-        else if (request.path.size > 11 && request.path.slice(0, 11) == "/one/fonts/" && oneLiveFontName(request.path.slice(11, request.path.size)))
+        else if (request.path.size > 11 && request.path.startsWith("/one/fonts/") && oneLiveFontName(request.path.slice(11, request.path.size)))
         HttpResponse(200, [HttpHeader("Content-Type", "font/ttf"), HttpHeader("Cache-Control", "max-age=86400")], linuxReadFile("${oneLiveSibling(options.hostScript, "")}../../../assets/fonts/${request.path.slice(11, request.path.size)}", 1048576))
         else if (request.method == "GET" && !oneLiveReserved(request.path) && isPage(request)) page(request)
         else handler(request)
@@ -1219,7 +1220,7 @@ fun oneUrlDecode(value: string): string {
     "$out${value.slice(start, value.size)}"
 }
 
-fun oneHexDigit(b: int): int = if (b >= 48 && b <= 57) b - 48 else if (b >= 97 && b <= 102) b - 87 else if (b >= 65 && b <= 70) b - 55 else -1
+fun oneHexDigit(b: int): int = asciiHexValue(b)
 
 fun oneLiveFileBytes(handle: string): string? {
     for (q in oneLiveQueueList) {
@@ -1322,7 +1323,7 @@ fun OneLiveServer.settle(timersReady: (OneLiveSession) -> bool = oneLiveAllTimer
     }
     if (kept.size != sessions.size) {
         sessions.clear()
-        for (session in kept) sessions.append(session)
+        sessions.appendAll(kept)
     }
     return
 }

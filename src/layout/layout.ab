@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/io"
 import "abla/float"
 import "inter_metrics.ab"
@@ -284,8 +285,8 @@ fun oneWrapInto(var wraps: Map<int, OneWrapEntry>, text: string, size: int, weig
     val key = oneHashText(oneHashText(size * 1009 + width * 31 + maxLines, weight), text)
     val found = wraps.get(key)
     if (found != null && found.size == size && found.width == width && found.maxLines == maxLines && found.weight == weight && found.text == text) {
-        for (line in found.lines) out.append(line)
-        for (w in found.widths) widths.append(w)
+        out.appendAll(found.lines)
+        widths.appendAll(found.widths)
         return
     }
     val lines = oneWrap(text, size, weight, width, maxLines)
@@ -294,7 +295,7 @@ fun oneWrapInto(var wraps: Map<int, OneWrapEntry>, text: string, size: int, weig
         out.append(line)
         measured.append(oneTextWidth(line, size, weight))
     }
-    for (w in measured) widths.append(w)
+    widths.appendAll(measured)
     if (wraps.size >= oneLayoutCacheMost) wraps.clear()
     wraps.set(key, OneWrapEntry(text, size, weight, width, maxLines, lines, measured))
     return

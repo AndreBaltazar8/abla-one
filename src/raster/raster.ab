@@ -1,3 +1,4 @@
+import "abla/text"
 import "abla/bytes"
 import "abla/float"
 import "abla/crypto"
@@ -212,7 +213,7 @@ fun oneSurfaceMoveTo(var surface: OneSurface, x0: int, y0: int, x1: int, rows: i
     return
 }
 
-fun oneHex(c: int): int = if (c >= 48 && c <= 57) c - 48 else if (c >= 97 && c <= 102) c - 87 else if (c >= 65 && c <= 70) c - 55 else 0
+fun oneHex(c: int): int = if (asciiIsDigit(c)) c - 48 else if (c >= 97 && c <= 102) c - 87 else if (c >= 65 && c <= 70) c - 55 else 0
 
 // "#rrggbb", "#rgb" or "#aarrggbb" -> 0xRRGGBB and alpha 0..255.
 fun oneColorValue(value: string): int {
@@ -240,7 +241,7 @@ class OnePath(val xs: array<f64>, val ys: array<f64>, val ends: array<int>) {
         return
     }
     fun close(): void {
-        val start = if (ends.size == 0) 0 else ends[ends.size - 1]
+        val start = ends.last() ?? 0
         if (xs.size > start) ends.append(xs.size)
         return
     }
@@ -837,11 +838,11 @@ fun oneNumbers(text: string): array<f64> {
     var i = 0
     while (i < text.size) {
         val b = text[i]
-        if ((b >= 48 && b <= 57) || b == 45 || b == 46) {
+        if (asciiIsDigit(b) || b == 45 || b == 46) {
             var j = i
             if (text[j] == 45) j = j + 1
             var seenDot = false
-            while (j < text.size && ((text[j] >= 48 && text[j] <= 57) || (text[j] == 46 && !seenDot))) {
+            while (j < text.size && (asciiIsDigit(text[j]) || (text[j] == 46 && !seenDot))) {
                 if (text[j] == 46) seenDot = true
                 j = j + 1
             }
@@ -859,7 +860,7 @@ fun oneParseFloat(text: string): f64 {
     for (b in text) {
         if (b == 45) negative = true
         else if (b == 46) scale = 1.0
-        else if (b >= 48 && b <= 57) {
+        else if (asciiIsDigit(b)) {
             if (scale > 0.0) {
                 scale = scale / 10.0
                 value = value + f64FromInt(b - 48) * scale
@@ -880,7 +881,7 @@ fun oneSvgPath(d: string, var path: OnePath, ox: f64, oy: f64, sx: f64, sy: f64)
     val args: array<f64> = []
     while (i <= d.size) {
         val b = if (i < d.size) d[i] else 0
-        val letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        val letter = asciiIsLetter(b)
         if (letter || i == d.size) {
             // Run the previous command with the numbers collected so far.
             if (args.size > 0 || cmd == 90 || cmd == 122) {
@@ -933,11 +934,11 @@ fun oneSvgPath(d: string, var path: OnePath, ox: f64, oy: f64, sx: f64, sy: f64)
             args.clear()
             if (letter) cmd = b
             i = i + 1
-        } else if ((b >= 48 && b <= 57) || b == 45 || b == 46) {
+        } else if (asciiIsDigit(b) || b == 45 || b == 46) {
             var j = i
             if (d[j] == 45) j = j + 1
             var seenDot = false
-            while (j < d.size && ((d[j] >= 48 && d[j] <= 57) || (d[j] == 46 && !seenDot))) {
+            while (j < d.size && (asciiIsDigit(d[j]) || (d[j] == 46 && !seenDot))) {
                 if (d[j] == 46) seenDot = true
                 j = j + 1
             }
@@ -1143,7 +1144,7 @@ fun oneRasterInto(var surface: OneSurface, frame: OneFrame, icons: OneIconSource
     return
 }
 
-fun oneStarts(text: string, prefix: string): bool = text.size >= prefix.size && text.slice(0, prefix.size) == prefix
+fun oneStarts(text: string, prefix: string): bool = text.startsWith(prefix)
 
 // SVG images in their own colours (logos): fill and stroke colours from the file.
 fun oneDrawSvgColors(var surface: OneSurface, svg: string, x: int, y: int, w: int, h: int): void {

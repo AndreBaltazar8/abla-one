@@ -226,8 +226,8 @@ fun oneContainsText(text: string, query: string): bool {
         while (same && j < query.size) {
             var a = text[i + j]
             var b = query[j]
-            if (a >= 65 && a <= 90) a = a + 32
-            if (b >= 65 && b <= 90) b = b + 32
+            if (asciiIsUpper(a)) a = a + 32
+            if (asciiIsUpper(b)) b = b + 32
             same = a == b
             j = j + 1
         }

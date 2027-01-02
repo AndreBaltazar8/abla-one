@@ -50,7 +50,7 @@ class Theme(val tokens: Map<string, string>, val styles: Map<string, Style>, val
         for (key in other.styles.keys()) {
             val value = other.styles.get(key)
             if (value != null) {
-                if (key.size > 5 && key.slice(0, 5) == "text:") styles.set(key, value)
+                if (key.size > 5 && key.startsWith("text:")) styles.set(key, value)
                 else styles.set(key, named(key).with(value))
             }
         }

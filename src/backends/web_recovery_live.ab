@@ -1,3 +1,4 @@
+import "abla/array"
 import "web_live.ab"
 import "web_checkpoint.ab"
 import "web_recovery_store.ab"
@@ -16,7 +17,7 @@ import "../core/ui.ab"
 
 fun oneRecoveryIdentifier(value: string): bool {
     if (value.size != 32 && value.size != 64) return false
-    for (b in value) if (!((b >= 48 && b <= 57) || (b >= 97 && b <= 102))) return false
+    for (b in value) if (!(asciiIsDigit(b) || (b >= 97 && b <= 102))) return false
     true
 }
 
@@ -70,7 +71,7 @@ fun OneLiveServer.recoveryStart(request: HttpRequest, index: int): int {
     if (stored.status == 202) { state.pendingPage = true; return 202 }
     if (stored.status != 200) { state.pendingPage = false; return stored.status }
     state.pendingPage = false
-    for (cookie in stored.cookies) state.pageCookies.append(cookie)
+    state.pageCookies.appendAll(stored.cookies)
     state.durablePayload = body
     state.initialPayload = ""
     state.epoch = stored.epoch
@@ -100,7 +101,7 @@ fun OneLiveServer.recoveryForgetLocal(id: string, currentSlot: int): void {
         }
     }
     sessions.clear()
-    for (session in kept) sessions.append(session)
+    sessions.appendAll(kept)
     browserContexts.remove(id)
     oneLiveForget(id)
     oneMemoForget(id)
@@ -328,7 +329,7 @@ fun OneLiveServer.recoverySettle(index: int): void {
     val cookies = sessions[index].queue.cookiesChanged
     sessions[index].queue.cookiesChanged = false
     val consumed: array<string> = []
-    for (id in state.consumed) consumed.append(id)
+    consumed.appendAll(state.consumed)
     state.prepared = OneRecoveryWrite(state.batch.changes, sessions[index].eventFrontier, body, message, outgoing, cookies, consumed, state.activitySerial, state.activitySerial != state.committedActivity)
     recoveryFinishWrite(index)
     return
@@ -373,8 +374,7 @@ fun OneLiveServer.recoveryFinishWrite(index: int): void {
         if (state.rawRequests.size > 0) {
             val remaining: array<string> = []
             for (id in state.rawRequests[0].consumed) {
-                var used = false
-                for (included in prepared.consumed) if (id == included) used = true
+                val used = prepared.consumed.contains(id)
                 if (!used) remaining.append(id)
             }
             state.rawRequests[0].consumed.clear()
@@ -388,12 +388,11 @@ fun OneLiveServer.recoveryFinishWrite(index: int): void {
     state.rawResultPending = false
     val remaining: array<string> = []
     for (id in state.consumed) {
-        var included = false
-        for (used in prepared.consumed) if (id == used) included = true
+        val included = prepared.consumed.contains(id)
         if (!included) remaining.append(id)
     }
     state.consumed.clear()
-    for (id in remaining) state.consumed.append(id)
+    state.consumed.appendAll(remaining)
     state.committedActivity = prepared.activity
     state.batch.saved(prepared.generation, oneLiveNow())
     sessions[index].durableFrontier = prepared.frontier
@@ -407,10 +406,7 @@ fun OneLiveServer.recoveryFinishWrite(index: int): void {
     return
 }
 
-fun oneRecoveryConsumed(state: OneRecoveryState, id: string): bool {
-    for (seen in state.consumed) if (seen == id) return true
-    false
-}
+fun oneRecoveryConsumed(state: OneRecoveryState, id: string): bool = state.consumed.contains(id)
 
 fun OneLiveServer.recoveryRetryRender(index: int, route: int, typed: int, viewport: int, moves: array<Json>): void {
     sessions[index].eventAckSent = -1
@@ -488,7 +484,7 @@ fun OneLiveServer.recoveryPending(): void {
         } else answer(pending.ticket, response)
     }
     oneRecoveryHttp.clear()
-    for (pending in kept) oneRecoveryHttp.append(pending)
+    oneRecoveryHttp.appendAll(kept)
     return
 }
 

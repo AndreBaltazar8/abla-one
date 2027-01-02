@@ -1,3 +1,4 @@
+import "abla/array"
 import "../one.ab"
 import "../core/theme.ab"
 import "../core/node.ab"
@@ -54,7 +55,7 @@ fun oneSortedKeys(values: array<string>): array<string> {
         }
         if (!inserted) next.append(value)
         out.clear()
-        for (item in next) out.append(item)
+        out.appendAll(next)
     }
     out
 }

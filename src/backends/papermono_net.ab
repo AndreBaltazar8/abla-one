@@ -1,3 +1,4 @@
+import "abla/text"
 import "papermono.ab"
 import "papermono_policy.ab"
 import "abla/bytes"
@@ -93,7 +94,7 @@ trusted fun oneNetSocket(url: OneNetUrl): int {
         if (b == 46) {
             octets.append(part)
             part = 0
-        } else if (b >= 48 && b <= 57) {
+        } else if (asciiIsDigit(b)) {
             part = part * 10 + b - 48
             digits = digits + 1
         } else return -1

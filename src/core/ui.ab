@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/json"
 import "theme.ab"
 import "node.ab"
@@ -153,8 +154,8 @@ fun oneMemoForget(scope: string): void {
     }
     oneMemoKeys.clear()
     oneMemoEntries.clear()
-    for (k in keys) oneMemoKeys.append(k)
-    for (e in entries) oneMemoEntries.append(e)
+    oneMemoKeys.appendAll(keys)
+    oneMemoEntries.appendAll(entries)
     return
 }
 
@@ -303,7 +304,7 @@ fun oneEventMapsBound(var maps: array<OneEventMap>, most: int): void {
         i = i + 1
     }
     maps.clear()
-    for (item in kept) maps.append(item)
+    maps.appendAll(kept)
     return
 }
 

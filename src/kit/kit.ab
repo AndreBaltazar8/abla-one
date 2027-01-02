@@ -1,3 +1,5 @@
+import "abla/array"
+import "abla/text"
 import "../one.ab"
 import "../core/theme.ab"
 import "../core/style.ab"
@@ -92,7 +94,7 @@ fun oneInitials(name: string): string {
 }
 
 fun oneUpper(letter: string): string {
-    if (letter.size == 1 && letter[0] >= 97 && letter[0] <= 122) return oneAsciiUpper(letter[0])
+    if (letter.size == 1 && asciiIsLower(letter[0])) return oneAsciiUpper(letter[0])
     // Common Portuguese lowercase letters with accents (UTF-8, two bytes).
     when (letter) {
         "á" -> "Á"
@@ -142,9 +144,9 @@ fun listRow(ui: Ui, parts: ListRowParts, onPress: int, look: Style): Node {
 
 fun topBar(ui: Ui, leading: array<Node>, title: Node, trailing: array<Node>): Node {
     val items: array<Node> = []
-    for (node in leading) items.append(node)
+    items.appendAll(leading)
     items.append(title.styled(style().grow(1)))
-    for (node in trailing) items.append(node)
+    items.appendAll(trailing)
     row(oneParts(ui.theme, "TopBar", "", "", style()), items)
 }
 

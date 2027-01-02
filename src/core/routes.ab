@@ -1,3 +1,5 @@
+import "abla/array"
+import "abla/text"
 import "abla/bytes"
 
 // Soft navigation (SPEC §9): where the app is, as plain data. A route is a path
@@ -95,7 +97,7 @@ class OneRoutes(val entries: array<OneRouteEntry>, var index: int, var lastId: i
     }
     fun takePending(): array<string> {
         val out: array<string> = []
-        for (item in pending) out.append(item)
+        out.appendAll(pending)
         pending.clear()
         out
     }
@@ -113,7 +115,7 @@ fun oneRoutesBound(var routes: OneRoutes): void {
         i = i + 1
     }
     routes.entries.clear()
-    for (item in kept) routes.entries.append(item)
+    routes.entries.appendAll(kept)
     routes.index = routes.index - 1
     return
 }
@@ -163,7 +165,7 @@ class OneRouteScrolls(var entry: string, val saved: Map<string, Map<string, int>
                 i = i + 1
             }
             order.clear()
-            for (item in rest) order.append(item)
+            order.appendAll(rest)
         }
         entry = next
         for (key in scroll.keys()) scroll.remove(key)
@@ -318,7 +320,7 @@ fun oneRouteBase(route: string): string {
     out
 }
 
-fun oneRouteHexValue(b: int): int = if (b >= 48 && b <= 57) b - 48 else if (b >= 97 && b <= 102) b - 87 else if (b >= 65 && b <= 70) b - 55 else -1
+fun oneRouteHexValue(b: int): int = asciiHexValue(b)
 
 fun oneRouteDecode(value: string, plusIsSpace: bool): string {
     var out = ""
@@ -346,7 +348,7 @@ fun oneRouteEncode(value: string): string {
     var i = 0
     while (i < value.size) {
         val b = value[i]
-        val plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126
+        val plain = asciiIsAlphanumeric(b) || b == 45 || b == 46 || b == 95 || b == 126
         if (!plain) {
             out = "$out${value.slice(start, i)}%${hex.slice(b / 16, b / 16 + 1)}${hex.slice(b % 16, b % 16 + 1)}"
             start = i + 1

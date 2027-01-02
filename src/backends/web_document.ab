@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/json"
 import "abla/text"
 import "../one.ab"
@@ -62,10 +63,7 @@ class OneCss(val classes: Map<string, string>, val rules: array<string>, val med
     }
 }
 
-fun oneHasInt(values: array<int>, value: int): bool {
-    for (v in values) if (v == value) return true
-    false
-}
+fun oneHasInt(values: array<int>, value: int): bool = values.contains(value)
 
 fun oneSortInts(var values: array<int>): void {
     var i = 1
@@ -265,8 +263,7 @@ fun oneWebViewports(r: Resolved): array<string> {
         if (colon < name.size) {
             val state = name.slice(0, colon)
             if (oneViewportState(state)) {
-                var seen = false
-                for (o in out) if (o == state) seen = true
+                val seen = out.contains(state)
                 if (!seen) out.append(state)
             }
         }

@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/text"
 import "abla/json"
 import "abla/crypto"
@@ -121,13 +122,13 @@ class OneLiveQueue(
     }
     fun takeCopies(): array<string> {
         val out: array<string> = []
-        for (item in copies) out.append(item)
+        out.appendAll(copies)
         copies.clear()
         out
     }
     fun takeRequests(): array<OneLiveRequest> {
         val out: array<OneLiveRequest> = []
-        for (item in requests) out.append(item)
+        out.appendAll(requests)
         requests.clear()
         out
     }
@@ -142,7 +143,7 @@ class OneLiveQueue(
     }
     fun takePushes(): array<string> {
         val out: array<string> = []
-        for (item in pushes) out.append(item)
+        out.appendAll(pushes)
         pushes.clear()
         out
     }
@@ -179,7 +180,7 @@ class OneLiveQueue(
     }
     fun takeOutbox(): array<string> {
         val out: array<string> = []
-        for (item in outbox) out.append(item)
+        out.appendAll(outbox)
         outbox.clear()
         out
     }
@@ -215,7 +216,7 @@ class OneLiveQueue(
     }
     fun takeMoves(): array<Json> {
         val out: array<Json> = []
-        for (item in moves) out.append(item)
+        out.appendAll(moves)
         moves.clear()
         out
     }
@@ -242,7 +243,7 @@ class OneLiveQueue(
         val kept: array<string> = []
         for (item in topics) if (item != topic) kept.append(item)
         topics.clear()
-        for (item in kept) topics.append(item)
+        topics.appendAll(kept)
         return
     }
     fun push(payload: string): void {
@@ -250,8 +251,7 @@ class OneLiveQueue(
         return
     }
     fun subscribed(topic: string): bool {
-        for (item in topics) if (item == topic) return true
-        false
+        topics.contains(topic)
     }
     // Completes timers that are due; returns the milliseconds until the next.
     fun fireTimers(now: int): int {
@@ -265,7 +265,7 @@ class OneLiveQueue(
             }
         }
         timers.clear()
-        for (t in waiting) timers.append(t)
+        timers.appendAll(waiting)
         next
     }
     fun nextTimer(now: int): int {
@@ -333,8 +333,8 @@ fun oneLiveForget(session: string): void {
     }
     oneLiveQueueIds.clear()
     oneLiveQueueList.clear()
-    for (id in ids) oneLiveQueueIds.append(id)
-    for (q in queues) oneLiveQueueList.append(q)
+    oneLiveQueueIds.appendAll(ids)
+    oneLiveQueueList.appendAll(queues)
     return
 }
 

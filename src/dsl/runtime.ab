@@ -1,3 +1,4 @@
+import "abla/text"
 import "../one.ab"
 import "../core/style.ab"
 import "../layout/layout.ab"
@@ -12,11 +13,7 @@ fun oneString(value: any): string = "$value"
 
 fun oneDone(): void { return }
 
-fun oneJoin(parts: array<string>): string {
-    var out = ""
-    for (part in parts) out = "$out$part"
-    out
-}
+fun oneJoin(parts: array<string>): string = parts.join()
 
 // One style property, optionally scoped to a target and a state. Shorthands
 // expand like the Style builders of the same name. `size` is passed through:
@@ -74,7 +71,7 @@ fun oneThemeBuild(base: Theme, tokenNames: array<string>, tokenValues: array<str
     i = 0
     while (i < styleNames.size) {
         val name = styleNames[i]
-        if (name.size > 5 && name.slice(0, 5) == "text:") t.define(name, styles[i])
+        if (name.size > 5 && name.startsWith("text:")) t.define(name, styles[i])
         else t.define(name, t.named(name).with(styles[i]))
         i = i + 1
     }

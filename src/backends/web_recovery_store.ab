@@ -1,3 +1,4 @@
+import "abla/array"
 import "abla/http"
 import "abla/json"
 import "web_recovery.ab"
@@ -180,6 +181,6 @@ fun oneRecoveryEffectForget(var state: OneRecoveryState, id: string): void {
     val kept: array<string> = []
     for (existing in state.effectOrder) if (state.effects.has(existing)) kept.append(existing)
     state.effectOrder.clear()
-    for (existing in kept) state.effectOrder.append(existing)
+    state.effectOrder.appendAll(kept)
     return
 }

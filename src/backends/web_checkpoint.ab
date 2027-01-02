@@ -107,7 +107,7 @@ fun oneCheckpointValid(value: Json): bool {
         for (effect in effects.values) {
             if (!effect.isObject() || !effect.get("id").isString() || effect.getString("id").size != 32 || !effect.get("message").isString()) return false
             val id = effect.getString("id")
-            for (b in id) if (!((b>=48 && b<=57) || (b>=97 && b<=102))) return false
+            for (b in id) if (!(asciiIsDigit(b) || (b >= 97 && b <= 102))) return false
             if (seen.has(id) || !oneCheckpointEffect(effect.getString("message"))) return false
             val message = jsonParse(effect.getString("message")).value
             if (message.getString("t") == "pick" && message.getInt("id") > protocol.nextId) return false

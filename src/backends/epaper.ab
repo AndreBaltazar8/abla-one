@@ -1,3 +1,4 @@
+import "abla/array"
 import "../one.ab"
 import "../layout/layout.ab"
 import "../layout/paint.ab"
@@ -522,7 +523,7 @@ fun oneEpaperChanged(old: array<OnePaint>, oldHashes: array<int>, new: array<One
     val counts: Map<int, int> = Map()
     for (h in oldHashes) counts.set(h, (counts.get(h) ?? 0) + 1)
     val areas: array<OneEpaperRect> = []
-    for (strip in strips) areas.append(strip)
+    areas.appendAll(strips)
     var i = 0
     while (i < new.size) {
         val left = counts.get(newHashes[i]) ?? 0
@@ -622,10 +623,10 @@ fun oneEpaperRects(dirty: OneMemory, tilesX: int, tilesY: int, height: int): arr
             if (!joined) next.append(run)
         }
         open.clear()
-        for (r in next) open.append(r)
+        open.appendAll(next)
         ty = ty + 1
     }
-    for (r in open) done.append(r)
+    done.appendAll(open)
     val out: array<OneEpaperRect> = []
     for (r in done) out.append(OneEpaperRect(r.x, r.y, r.w, if (r.y + r.h > height) height - r.y else r.h))
     if (out.size <= 48) return out
@@ -897,7 +898,7 @@ fun oneEpaperScroll(var state: OneEpaperState, x: int, y: int, dy: int): bool {
 // a refresh), the closest merging first.
 fun oneEpaperGroupRects(rects: array<OneEpaperRect>): array<OneEpaperRect> {
     val groups: array<OneEpaperRect> = []
-    for (r in rects) groups.append(r)
+    groups.appendAll(rects)
     var merged = true
     while (merged) {
         merged = false

@@ -1,3 +1,4 @@
+import "abla/text"
 import "abla/compiler/parser"
 import "runtime.ab"
 import "abla/bytes"
@@ -123,7 +124,7 @@ compile fun oneThemePreset(cursor: ParserCursor, spec: string): SyntaxExpression
         if (slash > 0) {
             result = syntaxCall("oneStyleSet", [result, syntaxString(""), syntaxString(""), syntaxString("size"), syntaxString(w.slice(0, slash))])
             result = syntaxCall("oneStyleSet", [result, syntaxString(""), syntaxString(""), syntaxString("lineHeight"), syntaxString(w.slice(slash + 1, w.size))])
-        } else if ((w[0] >= 48 && w[0] <= 57) || w[0] == 45 || w[0] == 46) {
+        } else if (asciiIsDigit(w[0]) || w[0] == 45 || w[0] == 46) {
             result = syntaxCall("oneStyleSet", [result, syntaxString(""), syntaxString(""), syntaxString("tracking"), syntaxString(oneThemeHundredths(w))])
         } else result = syntaxCall("oneStyleSet", [result, syntaxString(""), syntaxString(""), syntaxString("weight"), syntaxString(w)])
     }
@@ -141,7 +142,7 @@ compile fun oneThemeHundredths(value: string): string {
     while (i < value.size) {
         val b = value[i]
         if (b == 46) after = true
-        else if (b >= 48 && b <= 57) {
+        else if (asciiIsDigit(b)) {
             if (after) {
                 if (digits < 2) {
                     frac = frac * 10 + b - 48

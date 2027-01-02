@@ -1,3 +1,4 @@
+import "abla/array"
 import "../layout/layout.ab"
 
 import "style.ab"
@@ -125,7 +126,7 @@ fun native(target: string, kind: string, props: string, children: array<Node>, f
 
 fun Node.withFallback(fallback: Node): Node {
     val out: array<Node> = []
-    for (child in children) out.append(child)
+    out.appendAll(children)
     out.append(fallback.set("oneFallback", "true"))
     Node(kind, key, style, attrs, out)
 }

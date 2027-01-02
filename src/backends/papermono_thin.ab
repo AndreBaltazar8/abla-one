@@ -1,3 +1,4 @@
+import "abla/text"
 import "papermono.ab"
 import "thin_client.ab"
 import "abla/bytes"
@@ -122,7 +123,7 @@ fun oneThinEscape(value: string): string {
     val digits = "0123456789ABCDEF"
     var out = ""
     for (b in value) {
-        val plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        val plain = asciiIsAlphanumeric(b)
         out = if (plain) "$out${oneThinByte(b)}" else "$out%${digits.slice(b / 16, b / 16 + 1)}${digits.slice(b % 16, b % 16 + 1)}"
     }
     out
